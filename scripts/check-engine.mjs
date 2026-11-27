@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {makeRun,metrics,advance,resolveDecision,calculateCriticalPath,makeEvent} from '../backend/src/engine.ts';
+let count=0;const check=(name,fn)=>{fn();console.log('PASS',name);count++};
+check('arbitrary budget reconciliation',()=>{for(const budget of [100001,500000,850000])assert.equal(makeRun({budget}).tasks.reduce((s,t)=>s+t.baseline,0),budget)});
+check('week zero',()=>{const m=metrics(makeRun());assert.deepEqual([m.pv,m.ev,m.ac,m.cpi,m.spi],[0,0,0,null,null])});
+check('week one cost and dependencies',()=>{const r=advance(makeRun());assert.equal(metrics(r).ac,35000);assert.equal(r.tasks[1].completion,0);assert.ok(r.employees.every(e=>e.workload<=100))});
+check('CPM known graph and cycle',()=>{const t=makeRun().tasks[0];const tasks=[{...t,id:'a',duration:2,dependencies:[]},{...t,id:'b',duration:3,dependencies:['a']},{...t,id:'c',duration:1,dependencies:['a']}];const c=calculateCriticalPath(tasks);assert.equal(c.duration,5);assert.deepEqual(c.path,['a','b']);assert.equal(c.taskDetails[2].float,2);tasks[0].dependencies=['b'];assert.throws(()=>calculateCriticalPath(tasks))});
+check('20 event titles',()=>{const r=makeRun();assert.equal(new Set(Array.from({length:20},(_,i)=>makeEvent(r,i).title)).size,20)});
+check('decision guards and snapshot uniqueness',()=>{const r=makeRun();while(r.week<3)advance(r);assert.equal(r.status,'Awaiting Decision');advance(r);assert.equal(r.week,3);const id=r.decisions[0].id;resolveDecision(r,id,'B');assert.throws(()=>resolveDecision(r,id,'B'));assert.equal(r.snapshots.filter(s=>s.week===3).length,1)});
+check('complete beginner lifecycle',()=>{const r=makeRun();while(['Running','Awaiting Decision'].includes(r.status)){if(r.status==='Running')advance(r);else resolveDecision(r,r.decisions.find(d=>!d.resolved).id,'A');}assert.equal(r.status,'Completed');assert.equal(r.week,11);assert.equal(metrics(r).ac,405000);assert.equal(metrics(r).completion,100);advance(r);assert.equal(r.week,11)});
+console.log(`${count} checks passed`);
